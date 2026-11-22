@@ -1,0 +1,62 @@
+- !<AssetImportMetadata/a70ed3ea-7f9b-43e9-b0c4-51b419664889>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 84423a53-4bdc-4991-81ce-6e55ae74475a
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 84423a53-4bdc-4991-81ce-6e55ae74475a
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 8dfaf4b5-ef30-4135-9b50-02e437aeda9a
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/8dfaf4b5-ef30-4135-9b50-02e437aeda9a>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  ComponentUid: dc0da729-aca1-4aac-9b1a-0ae3ac8b202d
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    expect: false
+    image1: false
+    image2: false
+    image3: false
+    image4: false
+    image5: false
+    image6: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - expect: "^https://[a-z0-9-]+\\.trycloudflare\\.com/\\?t=[0-9a-f]+$"
+      image1: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      image2: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      image3: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      image4: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      image5: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+      image6: !<reference.Texture> 00000000-0000-0000-0000-000000000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input string expect = "^https://[a-z0-9-]+\\.trycloudflare\\.com/\\?t=[0-9a-f]+$" {"hint":"Pattern every QR test image must decode to"}'
+    - // @input Asset.Texture image1
+    - // @input Asset.Texture image2
+    - // @input Asset.Texture image3
+    - // @input Asset.Texture image4
+    - // @input Asset.Texture image5
+    - // @input Asset.Texture image6

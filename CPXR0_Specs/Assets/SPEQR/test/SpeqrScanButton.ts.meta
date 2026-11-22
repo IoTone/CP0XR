@@ -1,0 +1,50 @@
+- !<AssetImportMetadata/c9657811-b6d4-4ab6-9309-e626bf6ba176>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> b3ee6a4d-1289-41de-8b6a-475eeae42477
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> b3ee6a4d-1289-41de-8b6a-475eeae42477
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 61a338bf-0bbf-417c-918e-b3a0e8609297
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/61a338bf-0bbf-417c-918e-b3a0e8609297>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  ComponentUid: 41f3dba6-ea91-4a94-ab06-5a6268ef8857
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    material: false
+    scanner: false
+    textTemplate: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - scanner: !<MappingBased.AssignableType> 00000000-0000-0000-0000-000000000000
+      material: !<reference.Material> 00000000-0000-0000-0000-000000000000
+      textTemplate: !<reference.Text> 00000000-0000-0000-0000-000000000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input AssignableType scanner
+    - '// @input Asset.Material material {"hint":"Unlit material with a base texture"}'
+    - '// @input Component.Text textTemplate {"hint":"Text to copy the font from"}'

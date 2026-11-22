@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CP0XR</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #05010d; }
+  /* Desktop stand-in for passthrough: the scene clears to transparent. */
+  body { background: radial-gradient(ellipse at 50% 110%, #2a0845 0%, #0b0320 45%, #020108 100%); }
+  #hint {
+    position: fixed; left: 0; right: 0; bottom: 14px; text-align: center; pointer-events: none;
+    font: 18px ui-monospace, Menlo, Consolas, monospace; color: #05d9e8; text-shadow: 0 0 8px #05d9e8;
+  }
+  .a-enter-vr, .a-enter-ar { filter: hue-rotate(150deg) saturate(2); }
+</style>
+<script src="config.js"></script>
+<script src="vendor/aframe-v1.8.0.min.js"></script>
+<script src="vendor/aframe-resonance-audio-component.min.js"></script>
+<script src="vendor/xterm.js"></script>
+<script src="js/xr-ux.js"></script>
+<script src="js/term-audio.js"></script>
+<script src="js/term-screen.js"></script>
+</head>
+<body>
+<a-scene
+  xr-mode-ui="XRMode: xr"
+  webxr="requiredFeatures: local-floor; optionalFeatures: hand-tracking"
+  renderer="alpha: true; antialias: true"
+  device-orientation-permission-ui="enabled: false">
+
+  <a-entity id="camera" camera look-controls wasd-controls position="0 1.6 0"></a-entity>
+
+  <!-- Acoustic room for the terminal's spatial blips. -->
+  <a-entity id="room" position="0 1.6 0"
+    resonance-audio-room="width: 6; height: 3.2; depth: 6;
+      left: metal; right: metal; front: metal; back: metal;
+      down: concrete-block-coarse; up: metal"></a-entity>
+
+  <a-entity neon-grid></a-entity>
+
+  <!-- Everything the user can move hangs off this anchor. -->
+  <a-entity id="ui-anchor" ui-anchor position="0 1.45 -1.5">
+    <a-entity id="screen" term-screen term-audio="room: #room"></a-entity>
+  </a-entity>
+</a-scene>
+<div id="hint">CP0XR // drag to look · ENTER AR on a headset · pinch the panel to move it</div>
+</body>
+</html>

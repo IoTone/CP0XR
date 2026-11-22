@@ -1,0 +1,68 @@
+- !<AssetImportMetadata/477c691f-2b3e-4fb7-be9a-f2166ac7ebdf>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 8682ff65-9326-4af3-8d39-0ab12ede21a2
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 8682ff65-9326-4af3-8d39-0ab12ede21a2
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> 5e098761-dd76-423b-a6d1-17da31f60e89
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/5e098761-dd76-423b-a6d1-17da31f60e89>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  ComponentUid: 97f3dc5c-32c3-4ef4-ba0a-6817d033bbbd
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    accept: false
+    camera: false
+    guideDistance: false
+    liveResolution: false
+    regionHeightDeg: false
+    regionWidthDeg: false
+    showOnStart: false
+    textTemplate: false
+    useStill: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - camera: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      textTemplate: !<reference.Text> 00000000-0000-0000-0000-000000000000
+      regionWidthDeg: !<float> 18.000000
+      regionHeightDeg: !<float> 18.000000
+      useStill: true
+      liveResolution: !<float> 1080.000000
+      accept: ""
+      guideDistance: !<float> 50.000000
+      showOnStart: true
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - '// @input SceneObject camera {"hint":"The scene camera (it follows the head)"}'
+    - '// @input Component.Text textTemplate {"hint":"Text to copy for the frame and status (its font should have box-drawing characters)"}'
+    - '// @input float regionWidthDeg = 18 {"hint":"Width of the scanned region, degrees"}'
+    - '// @input float regionHeightDeg = 18 {"hint":"Height of the scanned region, degrees"}'
+    - '// @input bool useStill = true {"hint":"On the device, scan a high-resolution still instead of the live feed"}'
+    - '// @input float liveResolution = 1080 {"hint":"Smaller side of the live feed when it is used, px (the device may cap it)"}'
+    - '// @input string accept {"hint":"Regular expression the text must match; empty accepts any code"}'
+    - '// @input float guideDistance = 50 {"hint":"Distance of the guide frame, cm"}'
+    - '// @input bool showOnStart = true {"hint":"Show the guide when the Lens starts"}'
