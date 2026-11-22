@@ -30,7 +30,7 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 ## Assets
 
-- 256 x 256 source icon: `packaging/cp0xr.png` (generated placeholder; replace with real artwork)
+- 256 x 256 source icon: `packaging/cp0xr.png` (terminal wearing AR glasses; regenerate with `go run ./tools/icon packaging/cp0xr.png`)
 - Icon packaged in `.deb`: `share/images/cp0xr.png`
 - Screenshot 1 (320 x 170): TODO
 - Screenshot 2 (320 x 170): TODO

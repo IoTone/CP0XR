@@ -30,6 +30,7 @@
     camera: false
     distance: false
     material: false
+    previewUrl: false
     scanSeconds: false
     textTemplate: false
     widthCm: false
@@ -49,6 +50,7 @@
       distance: !<float> 110.000000
       widthCm: !<float> 48.000000
       scanSeconds: !<float> 20.000000
+      previewUrl: ""
   ScriptTypes:
     -
       {}
@@ -60,3 +62,4 @@
     - '// @input float distance = 100 {"hint":"How far ahead the panel is placed, cm"}'
     - '// @input float widthCm = 48 {"hint":"Width of the screen, cm (about 50 fills the view at a metre)"}'
     - '// @input float scanSeconds = 20 {"hint":"Seconds to scan before trying again"}'
+    - '// @input string previewUrl {"hint":"Lens Studio only (it has no Bluetooth): join URL to connect to directly"}'
