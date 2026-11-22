@@ -1,0 +1,56 @@
+- !<AssetImportMetadata/0e8668cb-78d0-457c-8ab5-c03d45bb28f5>
+  ImportedAssetIds:
+    TypeScriptAsset: !<reference> 2c4d4659-eaa6-4c0f-b316-e18b891208a5
+  ImporterName: TypeScriptAssetImporter
+  PrimaryAsset: !<reference> 2c4d4659-eaa6-4c0f-b316-e18b891208a5
+  PackageType: NotAPackage
+  LegacyPackagePolicy: ~
+  ExtraData:
+    {}
+  AssetDataMap:
+    TypeScriptAsset: !<own> f985a166-b6c6-4474-b181-97df6845242d
+  DependentFiles:
+    []
+  ImporterSettings: !<AssetImporterSettings>
+    {}
+  CompressionSettings: !<own> 00000000-0000-0000-0000-000000000000
+- !<TypeScriptAssetData/f985a166-b6c6-4474-b181-97df6845242d>
+  SvgIcon: ""
+  SetupScript:
+    code: ""
+  Description: ""
+  VersionMajor: 0
+  VersionMinor: 0
+  VersionPatch: 0
+  ComponentUid: 656308d4-5cae-4afa-8be5-cfab4492ca86
+  ExportUid: 00000000-0000-0000-0000-000000000000
+  PackagePolicy: CanBeUnpacked
+  ScriptInputsHidden:
+    bluetoothModule: false
+    camera: false
+    distance: false
+    scanSeconds: false
+    textTemplate: false
+  ScriptTypesHidden:
+    {}
+  ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
+  DeclarationFile: !<reference> 00000000-0000-0000-0000-000000000000
+  Tags:
+    []
+  Attachments:
+    []
+  DefaultScriptInputs:
+    - bluetoothModule: !<reference.BluetoothCentralModule> 00000000-0000-0000-0000-000000000000
+      camera: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
+      textTemplate: !<reference.Text> 00000000-0000-0000-0000-000000000000
+      distance: !<float> 110.000000
+      scanSeconds: !<float> 20.000000
+  ScriptTypes:
+    -
+      {}
+  InputLines:
+    - // @input Asset.BluetoothCentralModule bluetoothModule
+    - '// @input SceneObject camera {"hint":"The scene camera, to place the panel in front of the wearer"}'
+    - '// @input Component.Text textTemplate {"hint":"A Text to copy the (monospace) font from"}'
+    - '// @input float distance = 110 {"hint":"How far ahead the panel is placed, cm"}'
+    - '// @input float scanSeconds = 20 {"hint":"Seconds to scan before trying again"}'

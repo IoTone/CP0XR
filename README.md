@@ -23,6 +23,25 @@ Flags:
 | `-shell` | Shell to run (default `$SHELL`) |
 | `-web DIR` | Serve the frontend from disk instead of the embedded copy |
 | `-xr-config FILE` | JSON overrides for the XR look (see `cfg(...)` keys in `web/js`) |
+| `-qr=false` | Skip the join QR and start the shell at once |
+| `-ble` | Advertise the join URL over BLE, for the Spectacles Lens (Linux only) |
+| `-ble-window` | How long each BLE advertising window lasts (default `2m`, `0` = until exit) |
+
+## Joining
+
+- **WebXR browser:** scan the QR on the Cardputer's screen (phone, or the
+  headset's own scanner) or open the printed URL.
+- **Spectacles Lens (`CPXR0_Specs`):** run `cp0xr -ble`. The Cardputer
+  advertises a BLE service for two minutes; the Lens finds it, reads the join
+  URL from it and connects to the terminal stream. Inside the session,
+  `cp0xr ble` advertises for another window. Advertising only in windows saves
+  the Cardputer's battery. The Spectacles camera cannot read the QR: the LCD
+  overexposes to flat white (see `docs/SPEQR.md`).
+
+  BLE service `c87fa74c-c680-4aca-823b-6c09809b292b`, readable characteristic
+  `c06d56af-5130-494e-ab50-9659be173b64` holding `https://<host>/?t=<token>`.
+  The read is unauthenticated, so anyone in Bluetooth range during a window
+  can read the URL, as anyone who can see the screen can read the QR.
 
 `cloudflared` must be on `PATH` for the tunnel. WebXR needs HTTPS, which the
 tunnel provides; a plain LAN address will not enter XR.

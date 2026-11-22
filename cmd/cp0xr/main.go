@@ -23,6 +23,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -415,6 +416,20 @@ func main() {
 		showQR(u)
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "ble" {
+		// Ask the running cp0xr (our parent session) to advertise again.
+		pid, err := strconv.Atoi(os.Getenv("CP0XR_PID"))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "CP0XR_PID is not set; run this inside a cp0xr shell")
+			os.Exit(1)
+		}
+		if err := syscall.Kill(pid, syscall.SIGUSR1); err != nil {
+			fmt.Fprintln(os.Stderr, "cp0xr:", err)
+			os.Exit(1)
+		}
+		fmt.Println("cp0xr: advertising the join URL over BLE again")
+		return
+	}
 
 	addr := flag.String("addr", "127.0.0.1:7681", "local listen address")
 	noTunnel := flag.Bool("no-tunnel", false, "do not start a Cloudflare quick tunnel")
@@ -422,6 +437,9 @@ func main() {
 	shell := flag.String("shell", "", "shell to run (default $SHELL, then /bin/sh)")
 	webDir := flag.String("web", "", "serve the frontend from this directory instead of the embedded copy")
 	xrConfig := flag.String("xr-config", "", "JSON file of XR look-and-feel overrides passed to the page")
+	useQR := flag.Bool("qr", true, "show the join QR (for WebXR browsers) before the shell starts")
+	useBLE := flag.Bool("ble", false, "advertise the join URL over BLE (for native clients such as the Spectacles Lens)")
+	bleWindow := flag.Duration("ble-window", 2*time.Minute, "how long each BLE advertising window lasts (0: until exit); `cp0xr ble` opens another")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("cp0xr: ")
@@ -467,7 +485,29 @@ func main() {
 		}
 	}
 	joinURL := public + "/?t=" + srv.token
-	onLCD := showQR(joinURL)
+	var beacon *bleBeacon
+	if *useBLE {
+		if beacon, err = startBLE(joinURL, *bleWindow); err != nil {
+			fmt.Printf("cp0xr: no BLE (%v)\r\n", err)
+		} else {
+			fmt.Printf("cp0xr: BLE: advertising the join URL for %v (cp0xr ble: again)\r\n", *bleWindow)
+			rearm := make(chan os.Signal, 1)
+			signal.Notify(rearm, syscall.SIGUSR1)
+			go func() {
+				for range rearm {
+					if err := beacon.Rearm(); err != nil {
+						fmt.Printf("cp0xr: BLE: %v\r\n", err)
+					}
+				}
+			}()
+		}
+	}
+	onLCD := false
+	if *useQR {
+		onLCD = showQR(joinURL)
+	} else {
+		fmt.Printf("%s\r\n", joinURL)
+	}
 	if public != local && !onLCD {
 		fmt.Printf("local: %s/?t=%s\n", local, srv.token)
 	}
@@ -483,7 +523,7 @@ func main() {
 		sh = "/bin/sh"
 	}
 	cmd := exec.Command(sh)
-	cmd.Env = append(os.Environ(), "CP0XR_URL="+joinURL)
+	cmd.Env = append(os.Environ(), "CP0XR_URL="+joinURL, fmt.Sprintf("CP0XR_PID=%d", os.Getpid()))
 	if os.Getenv("TERM") == "" {
 		cmd.Env = append(cmd.Env, "TERM=xterm-256color")
 	}
@@ -536,6 +576,9 @@ func main() {
 
 	cleanup := func() {
 		restore()
+		if beacon != nil {
+			beacon.Stop()
+		}
 		if tunnel != nil && tunnel.Process != nil {
 			_ = tunnel.Process.Kill()
 		}
