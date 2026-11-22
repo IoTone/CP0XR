@@ -29,8 +29,10 @@
     bluetoothModule: false
     camera: false
     distance: false
+    material: false
     scanSeconds: false
     textTemplate: false
+    widthCm: false
   ScriptTypesHidden:
     {}
   ReadMe: !<reference> 00000000-0000-0000-0000-000000000000
@@ -43,7 +45,9 @@
     - bluetoothModule: !<reference.BluetoothCentralModule> 00000000-0000-0000-0000-000000000000
       camera: !<reference.SceneObject> 00000000-0000-0000-0000-000000000000
       textTemplate: !<reference.Text> 00000000-0000-0000-0000-000000000000
+      material: !<reference.Material> 00000000-0000-0000-0000-000000000000
       distance: !<float> 110.000000
+      widthCm: !<float> 48.000000
       scanSeconds: !<float> 20.000000
   ScriptTypes:
     -
@@ -52,5 +56,7 @@
     - // @input Asset.BluetoothCentralModule bluetoothModule
     - '// @input SceneObject camera {"hint":"The scene camera, to place the panel in front of the wearer"}'
     - '// @input Component.Text textTemplate {"hint":"A Text to copy the (monospace) font from"}'
-    - '// @input float distance = 110 {"hint":"How far ahead the panel is placed, cm"}'
+    - '// @input Asset.Material material {"hint":"Unlit material with a base texture, for the screen"}'
+    - '// @input float distance = 100 {"hint":"How far ahead the panel is placed, cm"}'
+    - '// @input float widthCm = 48 {"hint":"Width of the screen, cm (about 50 fills the view at a metre)"}'
     - '// @input float scanSeconds = 20 {"hint":"Seconds to scan before trying again"}'

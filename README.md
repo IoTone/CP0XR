@@ -48,7 +48,16 @@ tunnel provides; a plain LAN address will not enter XR.
 
 ## Layout
 
-- `cmd/cp0xr` — PTY, WebSocket fan-out with replay, tunnel, QR
+- `cmd/cp0xr` — PTY, WebSocket fan-out with replay, tunnel, QR, BLE beacon
+  - `/ws` — the raw PTY byte stream (the WebXR page parses it with xterm.js)
+  - `/grid` — a server-side terminal emulator (vt10x) sending only changed
+    rows as ready-to-draw cells (format in `grid.go`); used by the Lens
+- `tools/fontatlas` — bakes the Lens terminal font (Go Mono) into
+  `CPXR0_Specs/Assets/CP0XR/TermFont.ts`
+- `CPXR0_Specs/` — the Spectacles Lens
+  - `Assets/CP0XR/Cp0xrLink.ts` — BLE discovery, `/grid` connection, panel
+  - `Assets/CP0XR/TermView.ts` — draws `/grid` rows into a texture; pinch to move
+  - `Assets/SPEQR/` — the QR scanner (works, but cannot read the LCD; see `docs/SPEQR.md`)
 - `web/` — A-Frame 1.8 scene, embedded into the binary
   - `js/term-screen.js` — xterm.js parser painted to a canvas texture
   - `js/xr-ux.js` — panel anchoring, hand/controller pointers and grab, floor grid

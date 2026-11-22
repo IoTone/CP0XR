@@ -1,0 +1,253 @@
+package main
+
+// The /grid stream: a server-side terminal emulator (vt10x) keeps the screen,
+// and clients receive only the rows that changed, as ready-to-draw cells.
+// Clients that cannot parse escape sequences cheaply, such as the Spectacles
+// Lens, use this instead of the raw /ws byte stream.
+//
+// Frame (binary, little endian):
+//
+//	u8  'G'
+//	u8  version (1)
+//	u16 cols, u16 rows
+//	u16 cursor x, u16 cursor y
+//	u8  flags: bit0 cursor visible
+//	u16 number of rows that follow
+//	per row: u16 row index, then cols cells of 5 bytes:
+//	  u16 character (BMP; anything above is sent as '?'), u8 fg, u8 bg, u8 attr
+//
+// attr bits: 1 reverse, 2 underline, 4 bold, 8 italic, 16 blink,
+// 32 default fg (fg byte unused), 64 default bg (bg byte unused).
+// Colours are xterm-256 indices; 24-bit colours are mapped to the nearest.
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/binary"
+	"hash/fnv"
+	"net/http"
+	"sync"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/hinshun/vt10x"
+)
+
+const gridInterval = 50 * time.Millisecond // at most 20 updates a second
+
+// vt10x keeps its attribute bits unexported; these are their values.
+const (
+	vtReverse   = 1 << 0
+	vtUnderline = 1 << 1
+	vtBold      = 1 << 2
+	vtItalic    = 1 << 4
+	vtBlink     = 1 << 5
+)
+
+type grid struct {
+	mu      sync.Mutex
+	term    vt10x.Terminal
+	version uint64 // bumped on every change; clients compare against it
+}
+
+func newGrid(cols, rows int) *grid {
+	return &grid{term: vt10x.New(vt10x.WithSize(cols, rows))}
+}
+
+func (g *grid) write(p []byte) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	_, _ = g.term.Write(p)
+	g.version++
+}
+
+func (g *grid) resize(cols, rows int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.term.Resize(cols, rows)
+	g.version++
+}
+
+type gridSnapshot struct {
+	cols, rows int
+	cx, cy     int
+	cursor     bool
+	cells      [][]byte // per row, cols*5 bytes
+	hashes     []uint64
+	version    uint64
+}
+
+func (g *grid) snapshot() gridSnapshot {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	t := g.term
+	t.Lock()
+	defer t.Unlock()
+	cols, rows := t.Size()
+	cur := t.Cursor()
+	s := gridSnapshot{
+		cols: cols, rows: rows, cx: cur.X, cy: cur.Y,
+		cursor: t.CursorVisible(), version: g.version,
+		cells: make([][]byte, rows), hashes: make([]uint64, rows),
+	}
+	for y := 0; y < rows; y++ {
+		row := make([]byte, cols*5)
+		for x := 0; x < cols; x++ {
+			c := t.Cell(x, y)
+			ch := c.Char
+			if ch == 0 {
+				ch = ' '
+			} else if ch > 0xFFFF {
+				ch = '?'
+			}
+			var attr byte
+			m := int(c.Mode)
+			if m&vtReverse != 0 {
+				attr |= 1
+			}
+			if m&vtUnderline != 0 {
+				attr |= 2
+			}
+			if m&vtBold != 0 {
+				attr |= 4
+			}
+			if m&vtItalic != 0 {
+				attr |= 8
+			}
+			if m&vtBlink != 0 {
+				attr |= 16
+			}
+			fg, fgDefault := colorIndex(c.FG)
+			bg, bgDefault := colorIndex(c.BG)
+			if fgDefault {
+				attr |= 32
+			}
+			if bgDefault {
+				attr |= 64
+			}
+			o := x * 5
+			binary.LittleEndian.PutUint16(row[o:], uint16(ch))
+			row[o+2], row[o+3], row[o+4] = fg, bg, attr
+		}
+		h := fnv.New64a()
+		h.Write(row)
+		s.cells[y], s.hashes[y] = row, h.Sum64()
+	}
+	return s
+}
+
+// colorIndex maps a vt10x colour to an xterm-256 index, or reports default.
+func colorIndex(c vt10x.Color) (byte, bool) {
+	switch {
+	case c >= vt10x.DefaultFG:
+		return 0, true
+	case c < 256:
+		return byte(c), false
+	default: // 24-bit: nearest colour in the 6x6x6 cube
+		r, g, b := int(c>>16&0xFF), int(c>>8&0xFF), int(c&0xFF)
+		q := func(v int) int {
+			if v < 48 {
+				return 0
+			}
+			if v < 115 {
+				return 1
+			}
+			return (v - 35) / 40
+		}
+		return byte(16 + 36*q(r) + 6*q(g) + q(b)), false
+	}
+}
+
+func encodeGrid(s gridSnapshot, rows []int) []byte {
+	out := make([]byte, 0, 14+len(rows)*(2+s.cols*5))
+	var b [2]byte
+	put := func(v int) {
+		binary.LittleEndian.PutUint16(b[:], uint16(v))
+		out = append(out, b[:]...)
+	}
+	out = append(out, 'G', 1)
+	put(s.cols)
+	put(s.rows)
+	put(s.cx)
+	put(s.cy)
+	var flags byte
+	if s.cursor {
+		flags |= 1
+	}
+	out = append(out, flags)
+	put(len(rows))
+	for _, y := range rows {
+		put(y)
+		out = append(out, s.cells[y]...)
+	}
+	return out
+}
+
+func (s *server) handleGrid(w http.ResponseWriter, r *http.Request) {
+	got := r.URL.Query().Get("t")
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+		http.Error(w, "bad token", http.StatusForbidden)
+		return
+	}
+	conn, err := websocket.Accept(w, r, nil)
+	if err != nil {
+		return
+	}
+	defer conn.CloseNow()
+	ctx := conn.CloseRead(r.Context()) // this stream only sends
+
+	var sent []uint64
+	var lastVersion uint64 = ^uint64(0)
+	sentCols, sentRows, sentCx, sentCy, sentCursor := -1, -1, -1, -1, false
+	tick := time.NewTicker(gridInterval)
+	defer tick.Stop()
+	ping := time.NewTicker(pingInterval)
+	defer ping.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ping.C:
+			if conn.Ping(ctx) != nil {
+				return
+			}
+			continue
+		case <-tick.C:
+		}
+		s.grid.mu.Lock()
+		v := s.grid.version
+		s.grid.mu.Unlock()
+		if v == lastVersion {
+			continue
+		}
+		snap := s.grid.snapshot()
+		lastVersion = snap.version
+		var rows []int
+		if snap.cols != sentCols || snap.rows != sentRows {
+			sent = make([]uint64, snap.rows)
+			for y := range snap.rows {
+				rows = append(rows, y)
+			}
+		} else {
+			for y := range snap.rows {
+				if snap.hashes[y] != sent[y] {
+					rows = append(rows, y)
+				}
+			}
+		}
+		moved := snap.cx != sentCx || snap.cy != sentCy || snap.cursor != sentCursor
+		if len(rows) == 0 && !moved {
+			continue
+		}
+		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+		err := conn.Write(wctx, websocket.MessageBinary, encodeGrid(snap, rows))
+		cancel()
+		if err != nil {
+			return
+		}
+		for _, y := range rows {
+			sent[y] = snap.hashes[y]
+		}
+		sentCols, sentRows, sentCx, sentCy, sentCursor = snap.cols, snap.rows, snap.cx, snap.cy, snap.cursor
+	}
+}

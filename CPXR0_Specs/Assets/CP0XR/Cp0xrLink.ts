@@ -6,15 +6,15 @@
 // one readable characteristic holding https://<host>/?t=<token>; the terminal
 // stream is wss://<host>/ws?t=<token>.
 //
-// This first version shows plain text (escape sequences stripped). A proper
-// terminal renderer comes next.
+// The Lens reads wss://<host>/grid?t=<token>: cp0xr runs the terminal
+// emulator and sends changed rows as cells, which TermView draws.
+
+import { makeGrabbable, TermView } from "./TermView";
 
 require("LensStudio:InternetModule");
 
 const SERVICE = "c87fa74c-c680-4aca-823b-6c09809b292b";
 const URL_CHAR = "c06d56af-5130-494e-ab50-9659be173b64";
-const COLS = 80;
-const ROWS = 24;
 
 @component
 export class Cp0xrLink extends BaseScriptComponent {
@@ -30,18 +30,30 @@ export class Cp0xrLink extends BaseScriptComponent {
   textTemplate: Text;
 
   @input
+  @hint("Unlit material with a base texture, for the screen")
+  material: Material;
+
+  @input
   @hint("How far ahead the panel is placed, cm")
-  distance: number = 110;
+  distance: number = 100;
+
+  @input
+  @hint("Width of the screen, cm (about 50 fills the view at a metre)")
+  widthCm: number = 48;
 
   @input
   @hint("Seconds to scan before trying again")
   scanSeconds: number = 20;
 
+  @input
+  @hint("Lens Studio only (it has no Bluetooth): join URL to connect to directly")
+  previewUrl: string = "";
+
   private internet = require("LensStudio:InternetModule") as InternetModule;
   private panel: SceneObject;
   private status: Text;
-  private screen: Text;
-  private lines: string[] = [""];
+  private view: TermView;
+  private grabbable = false;
   private decoder = new TextDecoder("utf-8");
   private ws: WebSocket = null;
   private url = "";
@@ -49,7 +61,8 @@ export class Cp0xrLink extends BaseScriptComponent {
   onAwake() {
     this.createEvent("OnStartEvent").bind(() => {
       this.build();
-      this.findDevice();
+      if (global.deviceInfoSystem.isEditor() && this.previewUrl) this.connect(this.previewUrl);
+      else this.findDevice();
     });
   }
 
@@ -103,11 +116,11 @@ export class Cp0xrLink extends BaseScriptComponent {
 
   // ---- WebSocket: the terminal stream ----------------------------------
 
-  // https://host/?t=TOKEN  ->  wss://host/ws?t=TOKEN
+  // https://host/?t=TOKEN  ->  wss://host/grid?t=TOKEN
   private wsUrl(join: string): string {
     const m = /^https?:\/\/([^/?#]+)\/?\?t=([0-9a-f]+)/.exec(join);
     if (!m) throw new Error("not a CP0XR URL: " + join);
-    return "wss://" + m[1] + "/ws?t=" + m[2];
+    return "wss://" + m[1] + "/grid?t=" + m[2];
   }
 
   private connect(join: string) {
@@ -125,10 +138,15 @@ export class Cp0xrLink extends BaseScriptComponent {
     this.ws = ws;
     ws.onopen = () => this.say("LINK UP");
     ws.onmessage = async (e: WebSocketMessageEvent) => {
-      if (e.data instanceof Blob) {
-        this.write(this.decoder.decode(await e.data.bytes()));
-      } else if (/"t":"exit"/.test(e.data as string)) {
-        this.say("SESSION ENDED");
+      if (!(e.data instanceof Blob)) return;
+      const t0 = Date.now();
+      if (!this.view.apply(await e.data.bytes())) return;
+      const ms = Date.now() - t0;
+      if (ms > 50) print("[cp0xr] frame drawn in " + ms + " ms");
+      this.placeStatus();
+      if (!this.grabbable) {
+        makeGrabbable(this.view.root, this.panel, this.widthCm, this.view.heightCm);
+        this.grabbable = true;
       }
     };
     ws.onclose = () => {
@@ -137,25 +155,6 @@ export class Cp0xrLink extends BaseScriptComponent {
       this.later(3, () => this.connect(this.url));
     };
     ws.onerror = () => print("[cp0xr] websocket error");
-  }
-
-  // ---- a plain-text view of the stream ---------------------------------
-
-  // Strips escape sequences and keeps the last ROWS lines. Good enough to
-  // prove the link; the real renderer will parse the stream properly.
-  private write(s: string) {
-    s = s.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, "").replace(/\x1b\][^\x07]*(\x07|\x1b\\)/g, "").replace(/\x1b./g, "");
-    let line = this.lines.pop();
-    for (const ch of s) {
-      if (ch === "\n") { this.lines.push(line); line = ""; }
-      else if (ch === "\r") { line = ""; }
-      else if (ch === "\b") { line = line.slice(0, -1); }
-      else if (ch >= " " || ch === "\t") { if (line.length < COLS) line += ch; }
-    }
-    this.lines.push(line);
-    while (this.lines.length > ROWS) this.lines.shift();
-    // Every line padded to the full width, so centred text keeps its columns.
-    this.screen.text = this.lines.map((l) => (l + " ".repeat(COLS)).slice(0, COLS)).join("\n");
   }
 
   // ---- scene -------------------------------------------------------------
@@ -169,9 +168,14 @@ export class Cp0xrLink extends BaseScriptComponent {
     const flat = new vec3(fwd.x, 0, fwd.z).normalize();
     this.panel.getTransform().setWorldPosition(cam.getWorldPosition().add(flat.uniformScale(this.distance)).add(new vec3(0, -10, 0)));
     this.panel.getTransform().setWorldRotation(quat.lookAt(flat.uniformScale(-1), vec3.up()));
-    this.status = this.text("STATUS", 22, new vec3(0, 26, 0), new vec4(1, 0.16, 0.43, 1));
-    this.screen = this.text("", 16, new vec3(0, 0, 0), new vec4(0.36, 1, 0.78, 1));
-    this.screen.verticalAlignment = VerticalAlignment.Center;
+    this.view = new TermView(this.panel, this.material, this.widthCm);
+    this.status = this.text("", 22, new vec3(0, 0, 0), new vec4(1, 0.16, 0.43, 1));
+    this.placeStatus();
+  }
+
+  // The status line sits just above the screen.
+  private placeStatus() {
+    this.status.getSceneObject().getTransform().setLocalPosition(new vec3(0, this.view.heightCm / 2 + 2.5, 0));
   }
 
   private text(s: string, size: number, at: vec3, color: vec4): Text {

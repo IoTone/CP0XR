@@ -57,9 +57,12 @@ type hub struct {
 	replay     []byte
 	cols, rows int
 	clients    map[*client]struct{}
+	grid       *grid // server-side screen for /grid clients
 }
 
-func newHub() *hub { return &hub{cols: 80, rows: 24, clients: map[*client]struct{}{}} }
+func newHub() *hub {
+	return &hub{cols: 80, rows: 24, clients: map[*client]struct{}{}, grid: newGrid(80, 24)}
+}
 
 func sizeFrame(cols, rows int) frame {
 	b, _ := json.Marshal(map[string]any{"t": "size", "cols": cols, "rows": rows})
@@ -78,6 +81,9 @@ func (h *hub) sendLocked(f frame) {
 }
 
 func (h *hub) output(p []byte) {
+	if h.grid != nil {
+		h.grid.write(p)
+	}
 	data := append([]byte(nil), p...)
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -89,6 +95,9 @@ func (h *hub) output(p []byte) {
 }
 
 func (h *hub) resize(cols, rows int) {
+	if h.grid != nil {
+		h.grid.resize(cols, rows)
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.cols, h.rows = cols, rows
@@ -126,6 +135,7 @@ func (h *hub) leave(c *client) {
 }
 
 type server struct {
+	grid       *grid
 	hub        *hub
 	token      string
 	allowInput bool
@@ -445,6 +455,7 @@ func main() {
 	log.SetPrefix("cp0xr: ")
 
 	srv := &server{hub: newHub(), token: randomToken(), allowInput: *allowInput}
+	srv.grid = srv.hub.grid
 	if *xrConfig != "" {
 		b, err := os.ReadFile(*xrConfig)
 		if err != nil {
@@ -462,6 +473,7 @@ func main() {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", srv.handleWS)
+	mux.HandleFunc("/grid", srv.handleGrid)
 	mux.HandleFunc("/config.js", srv.handleConfig)
 	mux.Handle("/", noCache(http.FileServer(http.FS(static))))
 
