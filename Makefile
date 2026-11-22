@@ -22,7 +22,7 @@ vendor:
 # APPLaunch package. Stages on this machine, then builds the .deb on the device
 # (DEVICE is an ssh target) because dpkg-deb is not available on macOS.
 SKILL := .claude/skills/cardputer-zero-application
-VERSION ?= 0.1.0
+VERSION ?= 0.2.0
 DEVICE ?= pi@192.168.1.X
 
 .PHONY: package

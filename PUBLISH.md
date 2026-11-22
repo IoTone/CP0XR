@@ -7,9 +7,9 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 ## Package
 
-- Debian package path: `dist/cp0xr_0.1.0_arm64.deb` (build with `make package`)
+- Debian package path: `dist/cp0xr_0.2.0_arm64.deb` (build with `make package`)
 - Package: `cp0xr`
-- Version: `0.1.0`
+- Version: `0.2.0`
 - Architecture: `arm64`
 - Maintainer: `IoTone` (TODO: add a contact email before publishing)
 - APPLaunch desktop path: `/usr/share/APPLaunch/applications/cp0xr.desktop`
