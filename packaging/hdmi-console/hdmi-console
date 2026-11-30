@@ -1,0 +1,85 @@
+#!/bin/sh
+# hdmi-console — hand the Cardputer Zero's built-in keyboard to the HDMI
+# console, until reboot or `hdmi-console off`.
+#
+# The launcher (APPLaunch) holds the keyboard for itself and draws only on the
+# LCD, so on an HDMI screen the keyboard does nothing. "on" stops the launcher
+# (freeing the keyboard), loads the Cardputer keymap into the console and
+# switches to the first text console. Nothing is changed permanently: the
+# launcher starts again at the next boot, or with "off".
+#
+#   hdmi-console          same as "on"; this is what the launcher icon runs
+#   hdmi-console off      bring the launcher back
+#   hdmi-console status
+#
+# Needs sudo (asks for your password once). Activity is logged to the journal:
+#   journalctl -t hdmi-console
+set -eu
+
+SERVICE=${HDMI_CONSOLE_SERVICE:-APPLaunch.service}
+KEYMAP=${HDMI_CONSOLE_KEYMAP:-/usr/share/keymaps/tca8418_keypad_m5stack_keymap.map}
+TTY=${HDMI_CONSOLE_TTY:-1}
+UNIT=hdmi-console-switch
+
+self=$(readlink -f "$0")
+log() { logger -t hdmi-console -- "$*" 2>/dev/null || true; echo "hdmi-console: $*"; }
+die() { log "error: $*"; exit 1; }
+
+need() {
+  for c in "$@"; do
+    command -v "$c" >/dev/null 2>&1 || die "missing command: $c"
+  done
+}
+
+case "${1:-on}" in
+  on)
+    need sudo systemctl systemd-run
+    if ! systemctl is-active --quiet "$SERVICE"; then
+      log "$SERVICE is not running; the keyboard should already work on HDMI"
+      exit 0
+    fi
+    echo "Moving the keyboard to the HDMI screen."
+    echo "To come back: type 'hdmi-console off' on HDMI, or reboot."
+    sudo -v || die "sudo was refused; nothing changed"
+    # Stopping the launcher kills everything it started, this script too, so
+    # the switch runs as its own short-lived system unit.
+    sudo systemctl reset-failed "$UNIT" 2>/dev/null || true
+    sudo systemd-run --quiet --collect --unit="$UNIT" "$self" --switch \
+      || die "could not start the switch; nothing changed"
+    log "switch requested"
+    ;;
+
+  --switch) # runs as root, outside the launcher, via systemd-run
+    [ "$(id -u)" -eq 0 ] || die "--switch must run as root"
+    need systemctl
+    log "stopping $SERVICE"
+    systemctl stop "$SERVICE" || die "could not stop $SERVICE"
+    if [ -r "$KEYMAP" ] && command -v loadkeys >/dev/null 2>&1; then
+      loadkeys "$KEYMAP" >/dev/null 2>&1 && log "loaded keymap $KEYMAP" \
+        || log "warning: loadkeys failed for $KEYMAP; some keys may type the wrong character"
+    else
+      log "warning: no keymap loaded ($KEYMAP or loadkeys missing)"
+    fi
+    chvt "$TTY" 2>/dev/null && log "switched to tty$TTY" || log "warning: could not switch to tty$TTY"
+    ;;
+
+  off)
+    need sudo systemctl
+    sudo systemctl start "$SERVICE" || die "could not start $SERVICE"
+    log "$SERVICE started; the keyboard is back on the launcher"
+    ;;
+
+  status)
+    need systemctl
+    if systemctl is-active --quiet "$SERVICE"; then
+      echo "launcher running: the keyboard belongs to the LCD launcher"
+    else
+      echo "launcher stopped: the keyboard is free for the HDMI console"
+    fi
+    ;;
+
+  *)
+    echo "usage: hdmi-console [on|off|status]" >&2
+    exit 2
+    ;;
+esac

@@ -40,3 +40,27 @@ package: device
 	ssh $(DEVICE) 'cd /tmp/cp0xr-pkg && tar xzf stage.tgz && dpkg-deb --root-owner-group -b debian-cp0xr cp0xr_$(VERSION)_arm64.deb'
 	scp -q $(DEVICE):/tmp/cp0xr-pkg/cp0xr_$(VERSION)_arm64.deb dist/
 	@echo "built dist/cp0xr_$(VERSION)_arm64.deb (also at /tmp/cp0xr-pkg on the device)"
+
+# HDMI Console: a launcher app that hands the built-in keyboard to the HDMI
+# console until reboot (packaging/hdmi-console/hdmi-console). Built in
+# build/hdmi-console so `make package` (which clears dist/) leaves it alone.
+HDMI_VERSION ?= 0.1.0
+HDMI_OUT := build/hdmi-console
+
+.PHONY: package-hdmi
+package-hdmi:
+	rm -rf $(HDMI_OUT) && mkdir -p $(HDMI_OUT)
+	python3 $(SKILL)/scripts/make_applauncher_package.py --app-name "HDMI Console" --package hdmi-console \
+		--version $(HDMI_VERSION) --binary packaging/hdmi-console/hdmi-console \
+		--icon packaging/hdmi-console/hdmi-console.png --terminal \
+		--maintainer "IoTone" --homepage https://github.com/IoTone/CP0XR \
+		--description "Use the built-in keyboard on an HDMI screen until reboot (hdmi-console off to undo)" \
+		--out $(HDMI_OUT)
+	install -d $(HDMI_OUT)/debian-hdmi-console/usr/bin
+	install -m 0755 packaging/hdmi-console/hdmi-console $(HDMI_OUT)/debian-hdmi-console/usr/bin/hdmi-console
+	COPYFILE_DISABLE=1 tar -C $(HDMI_OUT) -czf $(HDMI_OUT)/stage.tgz debian-hdmi-console
+	ssh $(DEVICE) 'rm -rf /tmp/hdmi-console-pkg && mkdir -p /tmp/hdmi-console-pkg'
+	scp -q $(HDMI_OUT)/stage.tgz $(DEVICE):/tmp/hdmi-console-pkg/
+	ssh $(DEVICE) 'cd /tmp/hdmi-console-pkg && tar xzf stage.tgz && dpkg-deb --root-owner-group -b debian-hdmi-console hdmi-console_$(HDMI_VERSION)_arm64.deb'
+	scp -q $(DEVICE):/tmp/hdmi-console-pkg/hdmi-console_$(HDMI_VERSION)_arm64.deb $(HDMI_OUT)/
+	@echo "built $(HDMI_OUT)/hdmi-console_$(HDMI_VERSION)_arm64.deb (also at /tmp/hdmi-console-pkg on the device)"
