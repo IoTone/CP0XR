@@ -12,6 +12,10 @@
 #   hdmi-console off      bring the launcher back
 #   hdmi-console status
 #
+# The launcher is a systemd *user* service (it runs as the logged-in user, not
+# as root), so it is addressed with `systemctl --user`. Loading the keymap and
+# switching console need root.
+#
 # Needs sudo (asks for your password once). Activity is logged to the journal:
 #   journalctl -t hdmi-console
 set -eu
@@ -33,8 +37,8 @@ need() {
 
 case "${1:-on}" in
   on)
-    need sudo systemctl systemd-run
-    if ! systemctl is-active --quiet "$SERVICE"; then
+    need sudo systemctl systemd-run id
+    if ! systemctl --user is-active --quiet "$SERVICE"; then
       log "$SERVICE is not running; the keyboard should already work on HDMI"
       exit 0
     fi
@@ -44,7 +48,7 @@ case "${1:-on}" in
     # Stopping the launcher kills everything it started, this script too, so
     # the switch runs as its own short-lived system unit.
     sudo systemctl reset-failed "$UNIT" 2>/dev/null || true
-    sudo systemd-run --quiet --collect --unit="$UNIT" "$self" --switch \
+    sudo systemd-run --quiet --collect --unit="$UNIT" "$self" --switch "$(id -un)" \
       || die "could not start the switch; nothing changed"
     log "switch requested"
     ;;
@@ -52,8 +56,10 @@ case "${1:-on}" in
   --switch) # runs as root, outside the launcher, via systemd-run
     [ "$(id -u)" -eq 0 ] || die "--switch must run as root"
     need systemctl
-    log "stopping $SERVICE"
-    systemctl stop "$SERVICE" || die "could not stop $SERVICE"
+    owner=${2:-}
+    [ -n "$owner" ] || die "--switch needs the launcher's user name"
+    log "stopping $SERVICE of user $owner"
+    systemctl --user -M "$owner@" stop "$SERVICE" || die "could not stop $SERVICE of user $owner"
     if [ -r "$KEYMAP" ] && command -v loadkeys >/dev/null 2>&1; then
       loadkeys "$KEYMAP" >/dev/null 2>&1 && log "loaded keymap $KEYMAP" \
         || log "warning: loadkeys failed for $KEYMAP; some keys may type the wrong character"
@@ -64,14 +70,15 @@ case "${1:-on}" in
     ;;
 
   off)
-    need sudo systemctl
-    sudo systemctl start "$SERVICE" || die "could not start $SERVICE"
+    need systemctl id
+    [ "$(id -u)" -ne 0 ] || die "run 'hdmi-console off' as the launcher's user, not as root"
+    systemctl --user start "$SERVICE" || die "could not start $SERVICE"
     log "$SERVICE started; the keyboard is back on the launcher"
     ;;
 
   status)
     need systemctl
-    if systemctl is-active --quiet "$SERVICE"; then
+    if systemctl --user is-active --quiet "$SERVICE"; then
       echo "launcher running: the keyboard belongs to the LCD launcher"
     else
       echo "launcher stopped: the keyboard is free for the HDMI console"
