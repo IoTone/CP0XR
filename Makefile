@@ -19,11 +19,22 @@ vendor:
 	cp $(RESONANCE)/node_modules/aframe/dist/aframe-v1.8.0.min.js web/vendor/
 	cp $(RESONANCE)/dist/aframe-resonance-audio-component.min.js web/vendor/
 
+# Android XR app for the Xreal Aura (android-xr/). The script picks a JDK
+# 17-21, which Gradle for Android XR needs.
+.PHONY: android android-test android-run
+android:
+	scripts/android-build build
+android-test:
+	scripts/android-build test
+android-run:
+	scripts/android-build run
+
 # APPLaunch package. Stages on this machine, then builds the .deb on the device
 # (DEVICE is an ssh target) because dpkg-deb is not available on macOS.
 SKILL := .claude/skills/cardputer-zero-application
-VERSION ?= 0.2.0
+VERSION ?= 0.4.0
 DEVICE ?= pi@192.168.1.X
+DESKTOP := dist/debian-cp0xr/usr/share/APPLaunch/applications/cp0xr.desktop
 
 .PHONY: package
 package: device
@@ -34,6 +45,10 @@ package: device
 		--maintainer "IoTone" --homepage https://github.com/IoTone/CP0XR \
 		--description "Mirror this terminal into mixed reality: scan the QR with an XR browser" \
 		--out dist
+	# The launcher entry starts the tunnel, the QR and a BLE window in one click;
+	# -lan falls back to the Wi-Fi address when Cloudflare refuses a tunnel.
+	perl -pi -e 's|^(Exec=\S*/cp0xr)$$|$$1 -ble -lan|' $(DESKTOP)
+	grep -q -- '^Exec=.*/cp0xr -ble -lan$$' $(DESKTOP)
 	COPYFILE_DISABLE=1 tar -C dist -czf dist/stage.tgz debian-cp0xr
 	ssh $(DEVICE) 'rm -rf /tmp/cp0xr-pkg && mkdir -p /tmp/cp0xr-pkg'
 	scp -q dist/stage.tgz $(DEVICE):/tmp/cp0xr-pkg/
@@ -44,7 +59,7 @@ package: device
 # HDMI Console: a launcher app that hands the built-in keyboard to the HDMI
 # console until reboot (packaging/hdmi-console/hdmi-console). Built in
 # build/hdmi-console so `make package` (which clears dist/) leaves it alone.
-HDMI_VERSION ?= 0.1.0
+HDMI_VERSION ?= 0.1.1
 HDMI_OUT := build/hdmi-console
 
 .PHONY: package-hdmi

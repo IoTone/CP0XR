@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+#
+# android-build — build, test, install and run the CP0XR Android XR app.
+#
+#   scripts/android-build            assembleDebug
+#   scripts/android-build test       JVM unit tests
+#   scripts/android-build run        install on the attached glasses and launch
+#   scripts/android-build log        follow the app's logcat tag
+#   scripts/android-build <tasks>    pass Gradle tasks through
+#
+# Gradle for Android XR needs a JDK from 17 to 21; anything newer fails with
+# an error that is only a version number. This picks one that fits.
+set -euo pipefail
+
+PROJ="$(cd "$(dirname "$0")/.." && pwd)/android-xr"
+
+java_major() { "$1/bin/java" -version 2>&1 | sed -nE 's/.*version "([0-9]+).*/\1/p' | head -1; }
+picked=""
+for cand in \
+    "${JAVA_HOME:-}" \
+    "/Applications/Android Studio.app/Contents/jbr/Contents/Home" \
+    "/Applications/Android Studio Preview.app/Contents/jbr/Contents/Home" \
+    "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" \
+    "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" ; do
+    [ -n "$cand" ] && [ -x "$cand/bin/java" ] || continue
+    maj="$(java_major "$cand")"
+    if [ -n "$maj" ] && [ "$maj" -ge 17 ] && [ "$maj" -le 21 ]; then picked="$cand"; break; fi
+done
+if [ -z "$picked" ]; then
+    echo "android-build: no JDK 17-21 found; install one or set JAVA_HOME" >&2
+    exit 1
+fi
+export JAVA_HOME="$picked"
+
+if [ -z "${ANDROID_HOME:-}" ]; then
+    if [ -d "$HOME/Library/Android/sdk" ]; then export ANDROID_HOME="$HOME/Library/Android/sdk"
+    elif [ -d "$HOME/Android/Sdk" ]; then export ANDROID_HOME="$HOME/Android/Sdk"
+    else echo "android-build: set ANDROID_HOME to your Android SDK" >&2; exit 1
+    fi
+fi
+ADB="$ANDROID_HOME/platform-tools/adb"
+
+cd "$PROJ"
+case "${1:-build}" in
+    build) exec ./gradlew assembleDebug ;;
+    test)  exec ./gradlew testDebugUnitTest ;;
+    run)   ./gradlew installDebug
+           exec "$ADB" shell am start -n com.iotone.cp0xr/.MainActivity ;;
+    log)   exec "$ADB" logcat -s CP0XR ;;
+    *)     exec ./gradlew "$@" ;;
+esac
