@@ -11,7 +11,7 @@ package main
 //	u8  version (1)
 //	u16 cols, u16 rows
 //	u16 cursor x, u16 cursor y
-//	u8  flags: bit0 cursor visible
+//	u8  flags: bit0 cursor visible, bit1 the bell rang since the last frame
 //	u16 number of rows that follow
 //	per row: u16 row index, then cols cells of 5 bytes:
 //	  u16 character (BMP; anything above is sent as '?'), u8 fg, u8 bg, u8 attr
@@ -48,6 +48,8 @@ type grid struct {
 	mu      sync.Mutex
 	term    vt10x.Terminal
 	version uint64 // bumped on every change; clients compare against it
+	bells   uint64 // BEL bytes seen outside OSC sequences
+	osc     int    // 0 text, 1 after ESC, 2 inside an OSC (which a BEL may end)
 }
 
 func newGrid(cols, rows int) *grid {
@@ -58,7 +60,35 @@ func (g *grid) write(p []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	_, _ = g.term.Write(p)
+	g.countBells(p)
 	g.version++
+}
+
+// countBells counts terminal bells. A BEL that ends an OSC sequence (such as
+// the window title a shell prompt sets) is not a bell.
+func (g *grid) countBells(p []byte) {
+	for _, c := range p {
+		switch g.osc {
+		case 0:
+			if c == 0x07 {
+				g.bells++
+			} else if c == 0x1b {
+				g.osc = 1
+			}
+		case 1:
+			if c == ']' {
+				g.osc = 2
+			} else if c != 0x1b {
+				g.osc = 0
+			}
+		case 2:
+			if c == 0x07 {
+				g.osc = 0
+			} else if c == 0x1b {
+				g.osc = 1 // ESC \ ends the sequence
+			}
+		}
+	}
 }
 
 func (g *grid) resize(cols, rows int) {
@@ -75,6 +105,7 @@ type gridSnapshot struct {
 	cells      [][]byte // per row, cols*5 bytes
 	hashes     []uint64
 	version    uint64
+	bells      uint64
 }
 
 func (g *grid) snapshot() gridSnapshot {
@@ -87,7 +118,7 @@ func (g *grid) snapshot() gridSnapshot {
 	cur := t.Cursor()
 	s := gridSnapshot{
 		cols: cols, rows: rows, cx: cur.X, cy: cur.Y,
-		cursor: t.CursorVisible(), version: g.version,
+		cursor: t.CursorVisible(), version: g.version, bells: g.bells,
 		cells: make([][]byte, rows), hashes: make([]uint64, rows),
 	}
 	for y := 0; y < rows; y++ {
@@ -158,7 +189,7 @@ func colorIndex(c vt10x.Color) (byte, bool) {
 	}
 }
 
-func encodeGrid(s gridSnapshot, rows []int) []byte {
+func encodeGrid(s gridSnapshot, rows []int, bell bool) []byte {
 	out := make([]byte, 0, 14+len(rows)*(2+s.cols*5))
 	var b [2]byte
 	put := func(v int) {
@@ -173,6 +204,9 @@ func encodeGrid(s gridSnapshot, rows []int) []byte {
 	var flags byte
 	if s.cursor {
 		flags |= 1
+	}
+	if bell {
+		flags |= 2
 	}
 	out = append(out, flags)
 	put(len(rows))
@@ -194,10 +228,13 @@ func (s *server) handleGrid(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer conn.CloseNow()
+	s.viewerJoined()
+	defer s.viewerLeft()
 	ctx := conn.CloseRead(r.Context()) // this stream only sends
 
 	var sent []uint64
 	var lastVersion uint64 = ^uint64(0)
+	sentBells, firstFrame := uint64(0), true
 	sentCols, sentRows, sentCx, sentCy, sentCursor := -1, -1, -1, -1, false
 	tick := time.NewTicker(gridInterval)
 	defer tick.Stop()
@@ -236,11 +273,13 @@ func (s *server) handleGrid(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		moved := snap.cx != sentCx || snap.cy != sentCy || snap.cursor != sentCursor
-		if len(rows) == 0 && !moved {
+		bell := !firstFrame && snap.bells != sentBells // old bells are not replayed to a new viewer
+		if len(rows) == 0 && !moved && !bell {
+			sentBells, firstFrame = snap.bells, false
 			continue
 		}
 		wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-		err := conn.Write(wctx, websocket.MessageBinary, encodeGrid(snap, rows))
+		err := conn.Write(wctx, websocket.MessageBinary, encodeGrid(snap, rows, bell))
 		cancel()
 		if err != nil {
 			return
@@ -248,6 +287,7 @@ func (s *server) handleGrid(w http.ResponseWriter, r *http.Request) {
 		for _, y := range rows {
 			sent[y] = snap.hashes[y]
 		}
+		sentBells, firstFrame = snap.bells, false
 		sentCols, sentRows, sentCx, sentCy, sentCursor = snap.cols, snap.rows, snap.cx, snap.cy, snap.cursor
 	}
 }

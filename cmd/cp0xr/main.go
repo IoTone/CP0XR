@@ -26,6 +26,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -142,6 +143,8 @@ type server struct {
 	xrConfig   json.RawMessage
 	ptmx       *os.File
 	inMu       sync.Mutex
+	onFind     func() // called on POST /find, before the LCD blinks
+	size       sizer
 }
 
 func (s *server) handleWS(w http.ResponseWriter, r *http.Request) {
@@ -272,11 +275,13 @@ func startTunnel(target string) (*exec.Cmd, string, error) {
 		return nil, "", err
 	}
 	found := make(chan string, 1)
+	var last atomic.Value // cloudflared's last line: its reason when it gives up
 	go func() {
 		sc := bufio.NewScanner(stderr)
 		sent := false
 		for sc.Scan() { // keep draining so cloudflared never blocks on the pipe
 			if !sent {
+				last.Store(sc.Text())
 				if u := tunnelURL.FindString(sc.Text()); u != "" {
 					found <- u
 					sent = true
@@ -290,13 +295,67 @@ func startTunnel(target string) (*exec.Cmd, string, error) {
 	select {
 	case u, ok := <-found:
 		if !ok {
-			return nil, "", errors.New("cloudflared exited before reporting a URL")
+			go cmd.Wait() // reap it
+			why, _ := last.Load().(string)
+			if strings.Contains(why, "429") {
+				why = "Cloudflare is rate-limiting new quick tunnels from this network; try again later"
+			}
+			return nil, "", fmt.Errorf("cloudflared gave up: %s", why)
 		}
 		return cmd, u, nil
 	case <-time.After(tunnelWait):
 		_ = cmd.Process.Kill()
+		go cmd.Wait()
 		return nil, "", errors.New("timed out waiting for the tunnel URL")
 	}
+}
+
+// waitTunnelName waits until the tunnel's hostname resolves publicly. It asks
+// Cloudflare's resolver over HTTPS rather than the local one, so an early
+// "no such name" is not cached on this network.
+func waitTunnelName(tunnelURL string, limit time.Duration) bool {
+	host := strings.TrimPrefix(tunnelURL, "https://")
+	client := &http.Client{Timeout: 5 * time.Second}
+	for deadline := time.Now().Add(limit); time.Now().Before(deadline); time.Sleep(time.Second) {
+		req, err := http.NewRequest("GET", "https://1.1.1.1/dns-query?type=A&name="+host, nil)
+		if err != nil {
+			return false
+		}
+		req.Header.Set("accept", "application/dns-json")
+		resp, err := client.Do(req)
+		if err != nil {
+			continue
+		}
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
+		resp.Body.Close()
+		if strings.Contains(string(body), `"Answer"`) {
+			return true
+		}
+	}
+	return false
+}
+
+// serveLAN also serves mux on this machine's Wi-Fi/LAN address, on the same
+// port as ln, and returns its http:// URL. The token still gates every
+// stream, but the traffic is not encrypted.
+func serveLAN(ln net.Listener, mux http.Handler) (string, error) {
+	// No packet is sent: connecting a UDP socket only picks the outgoing address.
+	c, err := net.Dial("udp", "192.0.2.1:9")
+	if err != nil {
+		return "", err
+	}
+	ip := c.LocalAddr().(*net.UDPAddr).IP
+	c.Close()
+	if ip.IsLoopback() {
+		return "", errors.New("only a loopback address")
+	}
+	addr := net.JoinHostPort(ip.String(), strconv.Itoa(ln.Addr().(*net.TCPAddr).Port))
+	lan, err := net.Listen("tcp", addr)
+	if err != nil {
+		return "", err
+	}
+	go func() { _ = http.Serve(lan, mux) }()
+	return "http://" + addr, nil
 }
 
 // Geometry of the APPLaunch terminal on the Cardputer Zero LCD: 7x15 px cells
@@ -450,6 +509,7 @@ func main() {
 	useQR := flag.Bool("qr", true, "show the join QR (for WebXR browsers) before the shell starts")
 	useBLE := flag.Bool("ble", false, "advertise the join URL over BLE (for native clients such as the Spectacles Lens)")
 	bleWindow := flag.Duration("ble-window", 2*time.Minute, "how long each BLE advertising window lasts (0: until exit); `cp0xr ble` opens another")
+	useLAN := flag.Bool("lan", false, "if the tunnel fails, serve on the Wi-Fi address instead (plain HTTP: native clients only, not WebXR)")
 	flag.Parse()
 	log.SetFlags(0)
 	log.SetPrefix("cp0xr: ")
@@ -474,6 +534,8 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/ws", srv.handleWS)
 	mux.HandleFunc("/grid", srv.handleGrid)
+	mux.HandleFunc("/find", srv.handleFind)
+	mux.HandleFunc("/size", srv.handleSize)
 	mux.HandleFunc("/config.js", srv.handleConfig)
 	mux.Handle("/", noCache(http.FileServer(http.FS(static))))
 
@@ -491,18 +553,38 @@ func main() {
 		var turl string
 		tunnel, turl, err = startTunnel(local)
 		if err != nil {
-			fmt.Printf("cp0xr: no tunnel (%v); serving locally only\n", err)
+			fmt.Printf("cp0xr: no tunnel (%v)\n", err)
+			if *useLAN {
+				if lan, lerr := serveLAN(ln, mux); lerr != nil {
+					fmt.Printf("cp0xr: no Wi-Fi address either (%v); serving locally only\n", lerr)
+				} else {
+					public = lan
+					fmt.Printf("cp0xr: serving on the local network at %s (same Wi-Fi only, not encrypted)\n", lan)
+				}
+			} else {
+				fmt.Println("cp0xr: serving locally only")
+			}
 		} else {
 			public = turl
+			// The name is brand new. Advertising it before it resolves makes
+			// clients (and the Wi-Fi router) remember "no such name".
+			if !waitTunnelName(turl, 30*time.Second) {
+				fmt.Println("cp0xr: the tunnel's name is slow to appear; joining may take a minute")
+			}
 		}
 	}
 	joinURL := public + "/?t=" + srv.token
 	var beacon *bleBeacon
-	if *useBLE {
+	if *useBLE && public == local && !*noTunnel {
+		// A loopback address is useless to another device; say so instead of
+		// advertising it.
+		fmt.Printf("cp0xr: BLE: not advertising, there is no address the glasses can reach\r\n")
+	} else if *useBLE {
 		if beacon, err = startBLE(joinURL, *bleWindow); err != nil {
 			fmt.Printf("cp0xr: no BLE (%v)\r\n", err)
 		} else {
 			fmt.Printf("cp0xr: BLE: advertising the join URL for %v (cp0xr ble: again)\r\n", *bleWindow)
+			srv.onFind = func() { _ = beacon.Rearm() }
 			rearm := make(chan os.Signal, 1)
 			signal.Notify(rearm, syscall.SIGUSR1)
 			go func() {
@@ -553,7 +635,9 @@ func main() {
 		log.Fatal(err)
 	}
 	srv.ptmx = ptmx
-	srv.hub.resize(int(size.Cols), int(size.Rows))
+	srv.size.interactive = interactive
+	srv.localResized(*size)
+	go srv.viewportLoop()
 
 	restore := func() {}
 	if interactive {
@@ -565,8 +649,7 @@ func main() {
 		go func() {
 			for range winch {
 				if ws, err := pty.GetsizeFull(os.Stdin); err == nil {
-					_ = pty.Setsize(ptmx, ws)
-					srv.hub.resize(int(ws.Cols), int(ws.Rows))
+					srv.localResized(*ws)
 				}
 			}
 		}()
@@ -608,8 +691,8 @@ func main() {
 	for {
 		n, err := ptmx.Read(buf)
 		if n > 0 {
-			_, _ = os.Stdout.Write(buf[:n])
-			srv.hub.output(buf[:n])
+			srv.hub.output(buf[:n]) // first, so the emulated screen is never behind
+			srv.localOut(buf[:n])
 		}
 		if err != nil {
 			break
