@@ -171,7 +171,7 @@ Install it once (the device asks for your password):
 
 ```sh
 make package DEVICE=pi@czero.local
-ssh -t pi@czero.local 'sudo apt-get install -y /tmp/cp0xr-pkg/cp0xr_0.4.0_arm64.deb && systemctl --user restart APPLaunch.service'
+ssh -t pi@czero.local 'sudo apt-get install -y /tmp/cp0xr-pkg/cp0xr_0.4.1_arm64.deb && systemctl --user restart APPLaunch.service'
 ```
 
 `cloudflared` must already be installed for that user (see above).

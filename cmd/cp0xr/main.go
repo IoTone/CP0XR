@@ -681,7 +681,17 @@ func main() {
 	term_ := make(chan os.Signal, 1)
 	signal.Notify(term_, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
 	go func() {
-		<-term_
+		for sig := range term_ {
+			if sig != syscall.SIGINT || !interactive {
+				break
+			}
+			// The local terminal is raw, so Ctrl-C normally arrives as a
+			// byte. A terminal that signals us instead means the same thing:
+			// interrupt what runs in the shell, not the session.
+			srv.inMu.Lock()
+			_, _ = ptmx.Write([]byte{3})
+			srv.inMu.Unlock()
+		}
 		_ = cmd.Process.Signal(syscall.SIGHUP)
 		cleanup()
 		os.Exit(1)

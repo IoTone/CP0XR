@@ -40,6 +40,26 @@ func TestViewportFollowsCursor(t *testing.T) {
 	}
 }
 
+// A full screen program leaves the cursor at the right edge; when the shell
+// prompt returns at column 0 the window must come back with it.
+func TestViewportReturnsToLeftEdge(t *testing.T) {
+	g := newGrid(100, 21)
+	z := &sizer{local: pty.Winsize{Cols: 45, Rows: 10}}
+	g.write([]byte("\x1b[5;90Hright"))
+	z.viewport(g.snapshot())
+	if z.left == 0 {
+		t.Fatal("the window did not follow the cursor to the right")
+	}
+	g.write([]byte("\x1b[21;1H\r$ echo hi"))
+	out := string(z.viewport(g.snapshot()))
+	if z.left != 0 {
+		t.Fatalf("left = %d, want 0", z.left)
+	}
+	if !strings.Contains(out, "$ echo hi") {
+		t.Fatalf("the prompt is not in the window: %q", out)
+	}
+}
+
 func TestSgrFor(t *testing.T) {
 	if got := sgrFor(0, 0, 32|64); got != "\x1b[0m" {
 		t.Errorf("default = %q", got)

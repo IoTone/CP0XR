@@ -25,6 +25,7 @@ import (
 	"crypto/subtle"
 	"encoding/binary"
 	"hash/fnv"
+	"log"
 	"net/http"
 	"sync"
 	"time"
@@ -59,9 +60,20 @@ func newGrid(cols, rows int) *grid {
 func (g *grid) write(p []byte) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	_, _ = g.term.Write(p)
+	g.feed(p)
 	g.countBells(p)
 	g.version++
+}
+
+// feed gives p to the emulator. The emulator is a mirror for viewers; a fault
+// in it on some odd escape sequence must not end the shell session.
+func (g *grid) feed(p []byte) {
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("grid: emulator fault on %d bytes: %v", len(p), r)
+		}
+	}()
+	_, _ = g.term.Write(p)
 }
 
 // countBells counts terminal bells. A BEL that ends an OSC sequence (such as

@@ -32,7 +32,7 @@ android-run:
 # APPLaunch package. Stages on this machine, then builds the .deb on the device
 # (DEVICE is an ssh target) because dpkg-deb is not available on macOS.
 SKILL := .claude/skills/cardputer-zero-application
-VERSION ?= 0.4.0
+VERSION ?= 0.4.1
 DEVICE ?= pi@192.168.1.X
 DESKTOP := dist/debian-cp0xr/usr/share/APPLaunch/applications/cp0xr.desktop
 

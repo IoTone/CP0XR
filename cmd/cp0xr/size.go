@@ -160,8 +160,9 @@ func (s *server) viewportLoop() {
 	}
 }
 
-// viewport renders a local-sized window of snap as escape sequences, moving
-// the window only as far as needed to keep the cursor in it. Colours are kept
+// viewport renders a local-sized window of snap as escape sequences. It moves
+// down only as far as needed to keep the cursor in it, and sideways only
+// while the cursor is past the local width. Colours are kept
 // to the basic eight: the launcher's terminal is a plain vt100.
 func (z *sizer) viewport(snap gridSnapshot) []byte {
 	lc, lr := min(int(z.local.Cols), snap.cols), min(int(z.local.Rows), snap.rows)
@@ -169,7 +170,14 @@ func (z *sizer) viewport(snap gridSnapshot) []byte {
 		return nil
 	}
 	z.top = scrollTo(z.top, snap.cy, lr, snap.rows)
-	z.left = scrollTo(z.left, snap.cx, lc, snap.cols)
+	if snap.cx < lc {
+		// Home whenever the cursor allows it. Following sideways only as far
+		// as needed would leave the window off to the right after a full
+		// screen program parks the cursor there, hiding the prompt.
+		z.left = 0
+	} else {
+		z.left = scrollTo(z.left, snap.cx, lc, snap.cols)
+	}
 	var b bytes.Buffer
 	b.WriteString("\x1b[?25l")
 	var enc [utf8.UTFMax]byte
