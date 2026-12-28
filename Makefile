@@ -31,13 +31,22 @@ android-run:
 
 # APPLaunch package. Stages on this machine, then builds the .deb on the device
 # (DEVICE is an ssh target) because dpkg-deb is not available on macOS.
+# The default DEVICE is only a placeholder: pass your own, for example
+# `make package DEVICE=pi@czero.local`, or export DEVICE in your shell.
 SKILL := .claude/skills/cardputer-zero-application
 VERSION ?= 0.4.1
 DEVICE ?= pi@192.168.1.X
 DESKTOP := dist/debian-cp0xr/usr/share/APPLaunch/applications/cp0xr.desktop
 
+# Stop before anything is built or removed if DEVICE is not a real target.
+.PHONY: check-device
+check-device:
+	@case '$(DEVICE)' in \
+		''|*.X|*' '*) echo "error: DEVICE is not set (got '$(DEVICE)'). Use: make $(MAKECMDGOALS) DEVICE=user@host" >&2; exit 1 ;; \
+	esac
+
 .PHONY: package
-package: device
+package: check-device device
 	rm -rf dist && mkdir -p dist/stage-bin
 	cp bin/cp0xr-linux-arm64 dist/stage-bin/cp0xr
 	python3 $(SKILL)/scripts/make_applauncher_package.py --app-name CP0XR --package cp0xr \
@@ -63,7 +72,7 @@ HDMI_VERSION ?= 0.1.1
 HDMI_OUT := build/hdmi-console
 
 .PHONY: package-hdmi
-package-hdmi:
+package-hdmi: check-device
 	rm -rf $(HDMI_OUT) && mkdir -p $(HDMI_OUT)
 	python3 $(SKILL)/scripts/make_applauncher_package.py --app-name "HDMI Console" --package hdmi-console \
 		--version $(HDMI_VERSION) --binary packaging/hdmi-console/hdmi-console \
